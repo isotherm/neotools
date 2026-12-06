@@ -215,9 +215,17 @@ def read_all_files(applet_id, path, format_, charmap, charmap_path):
 @file_name_or_space_arg()
 @charmap_option()
 @charmap_path_option()
-def write_file(path, file_name_or_space, applet_id, charmap, charmap_path):
-    contents = open(path).read()
-    commands.write_file(applet_id, file_name_or_space, contents, charmap, charmap_path)
+@click.option('--text-profile', type=click.Choice(['auto', 'neo', 'as3000']), default='auto', show_default=True,
+              help='Override automatic AlphaWord text encoding detection.')
+def write_file(path, file_name_or_space, applet_id, charmap, charmap_path, text_profile):
+    if applet_id is None or applet_id == 0xa000:
+        with open(path, encoding='utf-8-sig', newline=None) as source:
+            contents = source.read()
+    else:
+        with open(path, 'rb') as source:
+            contents = source.read()
+    commands.write_file(applet_id, file_name_or_space, contents, charmap, charmap_path,
+                        text_profile=text_profile)
 
 
 @cli.command('info')

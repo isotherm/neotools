@@ -58,8 +58,10 @@ ACTION=="add", SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", ATTRS{idProduct}=="bd
                 )
             else:
                 logger.exception(e)
+            raise
         except Exception as e:
             logger.exception(e)
+            raise
         finally:
             if device and dispose:
                 device.dispose()
@@ -263,32 +265,48 @@ def restart(device):
 
 
 REVISION_FORMAT = {
-    "size": None,
+    "size": 64,
     "fields": OrderedDict(
         [
             ("unknown", (0x00, 3, int)),
             ("revision_major", (0x04, 1, int)),
             ("revision_minor", (0x05, 1, int)),
             ("name", (0x06, 19, str)),
-            ("build_date", (0x19, 39, str)),
+            ("build_date", (0x19, 25, str)),
         ]
     ),
 }
 
 
-def get_version(device):
+def get_version(device, verify_checksum=False):
     device.dialogue_start()
     message = Message(MessageConst.REQUEST_VERSION, [])
     response = send_message(device, message, MessageConst.RESPONSE_VERSION)
     size = response.argument(1, 4)
     expected_checksum = response.argument(5, 2)
 
-    buf = device.read(size)
-    checksum = calculate_data_checksum(buf)
-    if calculate_data_checksum(buf) == expected_checksum:
-        # OS 3.6 Neo device appear to calculate the checksum wrongly (off by one error?)
-        logger.debug(
-            f"Ignoring data checksum error. Wanted {expected_checksum}, got {checksum}"
-        )
-    device.dialogue_end()
-    return data_from_buf(REVISION_FORMAT, buf)
+    try:
+        if size != REVISION_FORMAT['size']:
+            raise NeotoolsError('Expected a 64-byte firmware version record.')
+        buf = device.read(size)
+        if len(buf) != size:
+            raise NeotoolsError('Incomplete firmware version record.')
+        checksum = calculate_data_checksum(buf)
+        if checksum != expected_checksum:
+            if verify_checksum:
+                raise NeotoolsError('Firmware version checksum mismatch; use --text-profile to override detection.')
+            # Some Neo firmware reportedly has a version-checksum anomaly.
+            logger.debug(f'Ignoring data checksum error. Wanted {expected_checksum}, got {checksum}')
+        return data_from_buf(REVISION_FORMAT, buf)
+    finally:
+        device.dialogue_end()
+
+
+def get_text_profile(device):
+    # Verified version records: AS3000 System 3.01; Neo System 3.01/3.15.
+    # Revision numbers and USB mode IDs overlap between these families.
+    name = get_version(device, verify_checksum=True)['name'].strip()
+    profiles = {'System 3': 'as3000', 'System 3 Neo': 'neo'}
+    if name not in profiles:
+        raise NeotoolsError('Unknown firmware {!r}; select --text-profile neo or as3000.'.format(name))
+    return profiles[name]

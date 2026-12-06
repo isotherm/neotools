@@ -39,7 +39,9 @@ Copy all files to the directory, preserving their names. It supports the option 
 'File 1.txt'    'File 3.txt'    intro.txt
 ```
 
-Write file to Neo. It can write both by index and file name. It supports the option `charmap` too.
+Write AlphaWord text to Neo or AS3000 by index or file name. The model is
+detected automatically; `--text-profile neo|as3000` overrides detection.
+Both models support `--charmap` and `--charmap_path`.
 ```bash
 > neotools files write notes.txt 1
 > neotools files write intro.txt intro

@@ -56,6 +56,8 @@ def import_text_to_neo(text: str, character_map):
     """
     From host to Neo
     """
+    if not isinstance(text, str):
+        raise TypeError('Text import requires str; decode file bytes as UTF-8 before encoding. No data was sent.')
     unicode_to_neo = character_map['unicode_to_neo']
     softbreak_interval = 40
     hardbreak_interval = 24
@@ -146,3 +148,29 @@ def read_character_map_file(path):
         'neo_to_unicode': lines,
         'unicode_to_neo': inverse_map
     }
+
+
+def import_text_to_as3000(text: str, character_map):
+    """Use the selected character map without Neo-only wrapping hints."""
+    if not isinstance(text, str):
+        raise TypeError('Text import requires str; decode file bytes as UTF-8 before encoding. No data was sent.')
+    if text.startswith('\ufeff'):
+        text = text[1:]
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    unicode_to_neo = character_map['unicode_to_neo']
+    result = bytearray()
+    for character in text:
+        if character == '\n':
+            result.append(13)
+        elif character == '\t':
+            result.append(9)
+        else:
+            code = unicode_to_neo.get(character)
+            if code is None:
+                raise ValueError(f'Unsupported glyph U+{ord(character):04X}; no data was sent.')
+            if 0xa1 <= code <= 0xbf or code in (9, 10, 13):
+                result.extend((0xb0, code, 0xb0))
+            else:
+                result.append(code)
+    result.extend(b'\xa7' * max(0, 256 - len(result)))
+    return bytes(result)

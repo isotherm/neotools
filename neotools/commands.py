@@ -7,8 +7,8 @@ from neotools import file
 from neotools.applet.applet import AppletIds, read_applet_list
 from neotools.applet.settings import get_settings, AppletSettingsType, set_settings, AppletSettings
 from neotools.applet import manager as applet_manager
-from neotools.device import Device, HID_PRODUCT_ID, COM_PRODUCT_ID, get_version, get_available_space
-from neotools.text_file import export_text_from_neo, import_text_to_neo, read_character_map_file, character_map_name_to_filepath
+from neotools.device import Device, HID_PRODUCT_ID, COM_PRODUCT_ID, get_version, get_available_space, get_text_profile
+from neotools.text_file import export_text_from_neo, import_text_to_neo, import_text_to_as3000, read_character_map_file, character_map_name_to_filepath
 from neotools.util import NeotoolsError
 
 logger = logging.getLogger(__name__)
@@ -167,20 +167,35 @@ def list_files(applet_id, verbose):
 
 
 @command_decorator
-def write_file(applet_id, file_name_or_space, text, character_map_name, character_map_path):
+def write_file(applet_id, file_name_or_space, text, character_map_name, character_map_path,
+               text_profile='auto'):
     if applet_id is None:
         applet_id = AppletIds.ALPHAWORD
+    if text_profile not in ('auto', 'neo', 'as3000'):
+        raise ValueError('Unknown text profile; no data was sent.')
+    character_map = get_character_map(applet_id, character_map_name, character_map_path)
     if applet_id == AppletIds.ALPHAWORD:
-        character_map = get_character_map(applet_id, character_map_name, character_map_path)
-        text = import_text_to_neo(text, character_map)
+        if not isinstance(text, str):
+            raise TypeError('Text import requires str; decode file bytes as UTF-8 before encoding. No data was sent.')
+        if text_profile != 'auto':
+            text = (import_text_to_as3000 if text_profile == 'as3000' else import_text_to_neo)(text, character_map)
 
     with Device.connect() as device:
+        if applet_id == AppletIds.ALPHAWORD and text_profile == 'auto':
+            text_profile = get_text_profile(device)
+            text = (import_text_to_as3000 if text_profile == 'as3000' else import_text_to_neo)(text, character_map)
         device.dialogue_start()
         file_attrs = file.get_file_by_name_or_space(device, applet_id, file_name_or_space)
         if file_attrs:
             file.raw_write_file(device, text, applet_id, file_attrs.file_index, True)
         else:
             file.create_file(device, file_name_or_space, 'write', text, applet_id)
+        # Verify bytes before the editor can add layout/gap records.
+        device.dialogue_start()
+        observed = file.get_file_by_name_or_space(device, applet_id, file_name_or_space)
+        if observed is None or file.raw_read_file(device, applet_id, observed, True) != text:
+            raise NeotoolsError('File readback differs from encoded input; keep the source and do not treat this load as verified.')
+        logger.info('Verified uploaded file by exact raw readback')
         device.dialogue_end()
 
 
